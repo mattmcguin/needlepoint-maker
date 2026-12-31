@@ -23,6 +23,8 @@ export function buildApp(options: BuildAppOptions) {
         level: options.config.logLevel,
         redact: ['req.headers.authorization', 'req.headers.cookie']
       },
+    // Keep raw request addresses and headers out of application access logs.
+    logController: new Fastify.LogController({ disableRequestLogging: true }),
     bodyLimit: 32 * 1024,
     trustProxy: true
   });
@@ -47,6 +49,7 @@ export function buildApp(options: BuildAppOptions) {
   void app.register(healthRoutes, { database: options.database });
   void app.register(productRoutes, {
     database: options.database,
+    ...(options.config.expandedAnalytics ? { audienceOrigins: options.config.appOrigins } : {}),
     ...(options.notifier ? { notifier: options.notifier } : {}),
     ...(options.config.reportToken ? { reportToken: options.config.reportToken } : {})
   });

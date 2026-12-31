@@ -6,6 +6,7 @@ const environmentSchema = z.object({
   HOST: z.string().min(1).default('0.0.0.0'),
   DATABASE_URL: z.string().url(),
   APP_ORIGINS: z.string().min(1),
+  EXPANDED_ANALYTICS: z.enum(['true', 'false']).default('false'),
   DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
   REPORT_TOKEN: z.string().min(32).optional(),
   TELEGRAM_BOT_TOKEN: z.string().min(20).optional(),
@@ -22,6 +23,7 @@ export interface AppConfig {
   databaseUrl: string;
   appOrigins: string[];
   dataRetentionDays: number;
+  expandedAnalytics?: boolean;
   reportToken?: string;
   telegramBotToken?: string;
   telegramChatId?: string;
@@ -55,6 +57,7 @@ export function loadConfig(
     databaseUrl: parsed.data.DATABASE_URL,
     appOrigins,
     dataRetentionDays: parsed.data.DATA_RETENTION_DAYS,
+    expandedAnalytics: parsed.data.EXPANDED_ANALYTICS === 'true',
     logLevel: parsed.data.LOG_LEVEL
   };
 

@@ -1,10 +1,12 @@
 import 'dotenv/config';
+import { loadGeography } from './audience.js';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 import { createTelegramNotifier } from './notifications/telegram.js';
 
 const config = loadConfig();
+if (config.expandedAnalytics) loadGeography();
 const database = createDatabase(config.databaseUrl);
 const notifier =
   config.telegramBotToken && config.telegramChatId
@@ -54,6 +56,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 try {
   await app.listen({ port: config.port, host: config.host });
+  if (config.expandedAnalytics) app.log.info('Expanded page-view analytics enabled');
   if (config.telegramBotToken && !config.telegramChatId) {
     app.log.warn('Telegram notifications are waiting for TELEGRAM_CHAT_ID');
   } else if (notifier) {

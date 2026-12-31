@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadGeography } from '../src/audience.js';
 import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import type { ProductDatabase } from '../src/db/client.js';
@@ -470,5 +471,83 @@ describe('product measurement routes', () => {
         email: 'maker@example.com'
       })
     );
+  });
+});
+
+describe('expanded page-view analytics', () => {
+  const origin = 'https://needlepointmaker.com';
+  const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const headers = { origin, 'x-real-ip': '8.8.8.8', 'user-agent': ua };
+  const url = '/v1/events/batch';
+  function setup(expandedAnalytics = true) {
+    const database = createDatabase();
+    const app = buildApp({ config: { ...config, expandedAnalytics }, database, logger: false });
+    apps.push(app);
+    const payload = {
+      anonymousId: randomUUID(), sessionId: randomUUID(), events: [
+        { eventId: randomUUID(), eventName: 'page_view', path: '/',
+          properties: { landingPage: '/', deviceClass: 'desktop' }, occurredAt: new Date().toISOString() },
+        { eventId: randomUUID(), eventName: 'project_opened', path: '/',
+          properties: { source: 'sidebar' }, occurredAt: new Date().toISOString() }
+      ]
+    };
+    return { app, payload, insert: vi.mocked(database.insertAnalyticsEvents) };
+  }
+
+  it('enriches current Vercel beacon views without persisting raw IP, UA or precise location', async () => {
+    loadGeography();
+    const { app, payload, insert } = setup();
+    const res = await app.inject({ url, method: 'POST',
+      headers: { ...headers, 'content-type': 'text/plain;charset=UTF-8' }, payload: JSON.stringify(payload) });
+    expect(res.statusCode).toBe(202);
+    const rows = insert.mock.calls[0]![0];
+    expect(rows[0]!.properties).toMatchObject({
+      hostname: 'needlepointmaker.com', country: 'US', region: expect.any(String), city: expect.any(String),
+      device: 'desktop', os: 'macOS', osVersion: '10', browser: 'Chrome', browserVersion: '131', engine: 'Blink'
+    });
+    expect(rows[1]!.properties).toEqual({ source: 'sidebar' });
+    expect(JSON.stringify(rows)).not.toContain(ua);
+    expect(JSON.stringify(rows)).not.toContain('8.8.8.8');
+    expect(JSON.stringify(rows)).not.toMatch(/latitude|longitude|postcode/);
+    expect((await app.inject({url:'/analytics'})).statusCode).toBe(404);
+  });
+
+  it('keeps conversion data isolated and accepts preview-compatible campaigns without IP lookup', async () => {
+    const { app, payload, insert } = setup();
+    Object.assign(payload.events[0]!.properties, { utmTerm: 'mesh', utmContent: 'guide', ref: 'search', scriptVersion: '1.0' });
+    const res = await app.inject({url,method:'POST',headers:{origin,'user-agent':ua},payload});
+    expect(res.statusCode).toBe(202);
+    const properties = insert.mock.calls[0]![0][0]!.properties;
+    expect(properties).toMatchObject({utmTerm:'mesh',browser:'Chrome'});
+    expect(properties.country).toBeUndefined();
+  });
+
+  it('ignores saved files, missing origins and other sites', async () => {
+    const { app, payload, insert } = setup();
+    payload.events[0]!.path = '/Users/test/Desktop/localfilehtml';
+    for (const other of ['null','https://other.example',undefined]) {
+      const res = await app.inject({url,method:'POST',headers:other ? { origin:other } : {},payload});
+      expect(res.statusCode).toBe(202);
+    }
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('disallows client-supplied audience fields', async () => {
+    const { app, payload, insert } = setup();
+    Object.assign(payload.events[0]!.properties, { country:'US' });
+    expect((await app.inject({url,method:'POST',headers,payload})).statusCode).toBe(400);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('keeps unrelated product events in a batch when filtering bots', async () => {
+    const { app, payload, insert } = setup();
+    await app.inject({url,method:'POST',headers:{origin,'user-agent':'Googlebot/2.1'},payload});
+    expect(insert.mock.calls[0]![0].map(row => row.eventName)).toEqual(['project_opened']);
+  });
+
+  it('preserves basic events when expansion is switched off', async () => {
+    const { app, payload, insert } = setup(false);
+    await app.inject({url,method:'POST',headers,payload});
+    expect(insert.mock.calls[0]![0][0]!.properties).toEqual(payload.events[0]!.properties);
   });
 });

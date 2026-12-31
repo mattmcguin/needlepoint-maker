@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { audience } from '../audience.js';
 import {
   emptyVisitorActivity,
   type AnalyticsEventRecord,
@@ -24,6 +25,10 @@ const acquisitionProperties = {
   utmSource: z.string().max(80).regex(/^[A-Za-z0-9._-]+$/).optional(),
   utmMedium: z.string().max(80).regex(/^[A-Za-z0-9._-]+$/).optional(),
   utmCampaign: z.string().max(100).regex(/^[A-Za-z0-9._-]+$/).optional(),
+  utmTerm: z.string().max(80).regex(/^[A-Za-z0-9._-]+$/).optional(),
+  utmContent: z.string().max(80).regex(/^[A-Za-z0-9._-]+$/).optional(),
+  ref: z.string().max(80).regex(/^[A-Za-z0-9._-]+$/).optional(),
+  scriptVersion: z.string().regex(/^[0-9.]{1,20}$/).optional(),
   deviceClass: z.enum(['phone', 'tablet', 'desktop']).optional()
 };
 
@@ -191,6 +196,7 @@ interface ProductRouteOptions {
   database: ProductDatabase;
   notifier?: ProductNotifier;
   reportToken?: string;
+  audienceOrigins?: string[];
 }
 
 const telegramSignalEvents = new Set<string>(TELEGRAM_SIGNAL_EVENTS);
@@ -227,7 +233,13 @@ export const productRoutes: FastifyPluginAsync<ProductRouteOptions> = async (
       const parsed = eventBatchSchema.safeParse(parseBeaconBody(request.body));
       if (!parsed.success) return validationError(reply, parsed.error.issues);
 
-      const records: AnalyticsEventRecord[] = [];
+      // A saved HTML file can send a local filesystem path with a null origin.
+      const origin = request.headers.origin;
+      if (origin === 'null' || (options.audienceOrigins && (!origin || !options.audienceOrigins.includes(origin)))) {
+        return reply.code(202).send({ status: 'accepted' });
+      }
+
+      let records: AnalyticsEventRecord[] = [];
       for (const event of parsed.data.events) {
         const propertySchema = eventProperties[event.eventName];
         const properties = propertySchema.safeParse(event.properties);
@@ -254,6 +266,19 @@ export const productRoutes: FastifyPluginAsync<ProductRouteOptions> = async (
         records.push(record);
       }
 
+      if (origin && options.audienceOrigins && records.some(record => record.eventName === 'page_view')) {
+        const ip = request.headers['x-real-ip'];
+        const fields = audience(request.headers['user-agent'] ?? '', typeof ip === 'string' ? ip : '', origin);
+        if (fields) {
+          for (const record of records) {
+            if (record.eventName === 'page_view') Object.assign(record.properties, fields);
+          }
+        } else {
+          // Ignore automated views without dropping other product events in a batch.
+          records = records.filter(record => record.eventName !== 'page_view');
+          if (!records.length) return reply.code(202).send({ status: 'accepted' });
+        }
+      }
       await options.database.insertAnalyticsEvents(records);
       if (options.notifier) {
         const signals = records.filter((record) => telegramSignalEvents.has(record.eventName));
