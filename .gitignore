@@ -8,3 +8,5 @@ backend/dist/
 backend/coverage/
 
 /dist/
+
+/node_modules/

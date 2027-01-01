@@ -1,2 +1,5 @@
 backend/
 scripts/
+package.json
+package-lock.json
+Staticfile
