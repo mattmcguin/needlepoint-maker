@@ -47,7 +47,10 @@ describe('Integrated dashboard', () => {
       const header=String(login.headers['set-cookie']);
       expect(header).toContain('Secure; HttpOnly; SameSite=Strict; Path=/');
       const headers={origin,cookie:header.split(';')[0]!};
-      expect((await app.inject({url:view,headers})).body).toContain('Production history');
+      const dashboard = (await app.inject({url:view,headers})).body;
+      expect(dashboard).toContain('Production history');
+      expect(dashboard).toContain('<option value="7" selected>Last 7 days</option>');
+      expect(dashboard).toContain('<option value="all">All history</option>');
       expect((await app.inject({url:'/analytics/chart.js',headers})).statusCode).toBe(200);
       expect((await app.inject({url:'/analytics/history?start=5&end=2',headers})).statusCode).toBe(400);
       expect((await app.inject({url:'/analytics/vercel',method:'POST',headers})).statusCode).toBe(404);
