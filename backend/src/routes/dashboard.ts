@@ -1,0 +1,72 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import { historyReader } from '../db/history.js';
+
+interface Options { password: string; historyUrl: string }
+export const dashboardOrigin = 'https://needlepointmaker.com';
+const range = z.object({
+  start: z.coerce.number().int().positive(),
+  end: z.coerce.number().int().positive(),
+  field: z.string().regex(/^[A-Za-z]{1,32}$/).optional(),
+  value: z.string().min(1).max(300).optional(),
+  all: z.literal('1').optional()
+}).strict();
+const lifetime = 8 * 3600;
+const cookie = '__Host-needlepoint=';
+const attributes = '; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=';
+
+export const dashboardRoutes: FastifyPluginAsync<Options> = async (app, options) => {
+  const history = historyReader(options.historyUrl);
+  const sessions = new Map<string, number>();
+  const expected = Buffer.from(options.password);
+  const files = new URL('../../dashboard/', import.meta.url);
+  const chart = new URL('../../node_modules/chart.js/dist/chart.umd.min.js', import.meta.url);
+  app.addHook('onClose', () => history.close());
+  app.addHook('onRequest', async (request, reply) => {
+    reply.headers({
+      'cache-control': 'private, no-store',
+      'x-robots-tag': 'noindex, nofollow',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+      'cross-origin-resource-policy': 'same-site'
+    });
+    if (request.headers.origin !== dashboardOrigin) return reply.code(403).send({error:'forbidden'});
+    const route = request.routeOptions.url;
+    const token = request.headers.cookie?.split(/;\s*/).find(v => v.startsWith(cookie))?.slice(cookie.length);
+    if (route === '/analytics/login') return;
+    if (route === '/analytics/logout') {
+      if (token) sessions.delete(token);
+      return;
+    }
+    if (!token || (sessions.get(token) ?? 0) <= Date.now()) {
+      if (route === '/analytics/view') return reply.code(204).send();
+      return reply.code(401).send({error:'unauthorized'});
+    }
+  });
+  app.post('/analytics/login', {config:{rateLimit:{max:8,timeWindow:'1 minute'}}}, async (request,reply) => {
+    const body = z.object({password:z.string().max(512)}).strict().safeParse(request.body);
+    const given = Buffer.from(body.success ? body.data.password : '');
+    if (given.length !== expected.length || !timingSafeEqual(given,expected)) {
+      return reply.code(401).send({error:'unauthorized'});
+    }
+    const token = randomBytes(32).toString('hex');
+    for (const [id,expiry] of sessions) if (expiry <= Date.now()) sessions.delete(id);
+    sessions.set(token,Date.now()+lifetime*1000);
+    return reply.header('set-cookie',cookie + token + attributes + lifetime).code(204).send();
+  });
+  app.post('/analytics/logout', async (_, reply) => reply.header('set-cookie',cookie + attributes + '0').code(204).send());
+  app.get('/analytics/view', async (_,reply) => reply.type('text/html').send(await readFile(new URL('index.html',files))));
+  app.get('/analytics/dashboard.js', async (_,reply) => reply.type('text/javascript').send(await readFile(new URL('dashboard.js',files))));
+  app.get('/analytics/chart.js', async (_,reply) => reply.type('text/javascript').send(await readFile(chart)));
+  app.get('/analytics/samples', async () => ({samples:await history.samples()}));
+  app.get('/analytics/history', {config:{rateLimit:{max:20,timeWindow:'1 minute'}}}, async (request,reply) => {
+    const q = range.safeParse(request.query);
+    if (!q.success || q.data.end > Date.now()+60000 || q.data.end <= q.data.start ||
+        q.data.end-q.data.start > 366*86400000 || Boolean(q.data.field)!==Boolean(q.data.value)) {
+      return reply.code(400).send({error:'invalid_range'});
+    }
+    const report = await history.report(q.data, !!q.data.all);
+    return {...report, vercel:q.data.field ? [] : await history.vercelDays()};
+  });
+};

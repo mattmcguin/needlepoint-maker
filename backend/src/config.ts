@@ -8,6 +8,8 @@ const environmentSchema = z.object({
   APP_ORIGINS: z.string().min(1),
   EXPANDED_ANALYTICS: z.enum(['true', 'false']).default('false'),
   DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
+  HISTORY_DATABASE_URL: z.string().url().optional(),
+  DASHBOARD_PASSWORD: z.string().min(24).max(512).optional(),
   REPORT_TOKEN: z.string().min(32).optional(),
   TELEGRAM_BOT_TOKEN: z.string().min(20).optional(),
   TELEGRAM_CHAT_ID: z.string().regex(/^-?\d+$/).optional(),
@@ -24,6 +26,8 @@ export interface AppConfig {
   appOrigins: string[];
   dataRetentionDays: number;
   expandedAnalytics?: boolean;
+  historyDatabaseUrl?: string;
+  dashboardPassword?: string;
   reportToken?: string;
   telegramBotToken?: string;
   telegramChatId?: string;
@@ -61,6 +65,10 @@ export function loadConfig(
     logLevel: parsed.data.LOG_LEVEL
   };
 
+  if (parsed.data.DASHBOARD_PASSWORD && parsed.data.HISTORY_DATABASE_URL) {
+    config.historyDatabaseUrl = parsed.data.HISTORY_DATABASE_URL;
+    config.dashboardPassword = parsed.data.DASHBOARD_PASSWORD;
+  }
   if (parsed.data.REPORT_TOKEN) {
     config.reportToken = parsed.data.REPORT_TOKEN;
   }

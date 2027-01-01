@@ -1,7 +1,8 @@
+import { dashboardRoutes, dashboardOrigin } from './routes/dashboard.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import Fastify, { type FastifyBaseLogger } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyRequest } from 'fastify';
 import type { AppConfig } from './config.js';
 import type { ProductDatabase } from './db/client.js';
 import type { ProductNotifier } from './notifications/telegram.js';
@@ -34,11 +35,16 @@ export function buildApp(options: BuildAppOptions) {
   });
 
   void app.register(cors, {
-    origin: options.config.appOrigins,
-    methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: ['content-type'],
-    credentials: false,
-    maxAge: 86_400
+    delegator: async (request: FastifyRequest) => {
+      const dashboard = request.url.startsWith('/analytics/');
+      return {
+        origin: dashboard ? [dashboardOrigin] : options.config.appOrigins,
+        credentials: dashboard,
+        methods: ['GET', 'POST', 'OPTIONS'],
+        allowedHeaders: ['content-type'],
+        maxAge: 86_400
+      };
+    }
   });
 
   void app.register(rateLimit, {
@@ -46,6 +52,12 @@ export function buildApp(options: BuildAppOptions) {
     timeWindow: '1 minute'
   });
 
+  if (options.config.dashboardPassword && options.config.historyDatabaseUrl) {
+    void app.register(dashboardRoutes, {
+      password: options.config.dashboardPassword,
+      historyUrl: options.config.historyDatabaseUrl
+    });
+  }
   void app.register(healthRoutes, { database: options.database });
   void app.register(productRoutes, {
     database: options.database,
@@ -59,6 +71,10 @@ export function buildApp(options: BuildAppOptions) {
   });
 
   app.setErrorHandler(async (error, _request, reply) => {
+    if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number' &&
+        error.statusCode >= 400 && error.statusCode < 500) {
+      return reply.code(error.statusCode).send({ error: 'request_rejected' });
+    }
     app.log.error({ error }, 'Unhandled request error');
     return reply.code(500).send({ error: 'internal_error' });
   });

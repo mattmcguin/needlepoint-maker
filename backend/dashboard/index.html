@@ -1,0 +1,24 @@
+<header><div class="wrap row"><div class="brand"><img src="/images/logo.png" alt="" width="38" height="38">Needlepoint Maker</div>
+<div class="row"><span class="tag" id="environment">Private</span><button id="logout">Sign out</button></div></div></header>
+<main class="wrap">
+<div class="row heading"><div><h1>Analytics</h1><div id="freshness" class="muted"></div></div>
+<div class="row controls">
+<select id="source" aria-label="Data source"><option value="history">Production history</option><option value="archive">Trial snapshots</option></select>
+<select id="period" aria-label="Date range"><option value="1">Last 24 hours</option><option value="2">Last 48 hours</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="matched" hidden>Vercel comparison dates</option><option value="all" selected>All history</option><option value="custom">Custom dates</option></select>
+<button id="refresh" title="Refresh data">↻ Refresh</button>
+</div></div>
+<form class="row dates" hidden id="dates"><label>From <input type="date" id="from" required></label><label>Through <input type="date" id="to" required></label><button class="primary">Apply</button></form>
+<nav class="row" aria-label="Reports"><button data-tab="Overview" class="selected">Overview</button><button data-tab="Acquisition">Acquisition</button><button data-tab="Audience">Audience</button><button data-tab="Product">Product</button></nav>
+<div id="notice" role="status"></div>
+<button id="segment" hidden></button>
+<section id="report" hidden>
+<div class="card summary"><div id="metrics"></div><div id="trend">
+<div class="row caption"><strong id="chartLabel"></strong><span class="muted" id="axis"></span></div>
+<div class="plot"><canvas id="chart" role="img" aria-label="Traffic by time"></canvas></div></div></div>
+<div class="card" id="compare" hidden></div>
+<div id="funnel" class="card" hidden></div>
+<div id="panels"></div>
+<p id="notes" class="muted"></p>
+</section>
+<footer>Times in UTC · <a href="https://db-ip.com" rel="noreferrer">IP Geolocation by DB-IP</a> · Locations are approximate.</footer>
+</main>

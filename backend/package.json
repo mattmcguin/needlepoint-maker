@@ -24,6 +24,7 @@
     "@fastify/helmet": "^13.1.1",
     "@fastify/rate-limit": "^11.2.0",
     "bowser": "^2.15.1",
+    "chart.js": "^4.6.4",
     "dbip-city-lite": "^1.0.20",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
