@@ -103,8 +103,8 @@ function metricControl(key, title) {
 }
 function compare() {
   const box = get('compare');
-  box.hidden = !historyMode();
-  if (!historyMode()) return [];
+  box.hidden = !historyMode() || tab !== 'Overview';
+  if (box.hidden) return [];
   const heading = el('div',null,'row caption');
   const link = el('a','Open Vercel ↗','muted');
   link.href = 'https://vercel.com/mattmcguiness/needlepoint-conversion/analytics';
