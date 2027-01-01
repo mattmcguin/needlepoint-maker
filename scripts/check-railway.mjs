@@ -2,30 +2,33 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const site='https://needlepointmaker.com';
-const preview='https://needlepoint-web-production.up.railway.app';
+const railwayHost='https://needlepoint-web-production.up.railway.app';
 const api='https://api.needlepointmaker.com';
 const request=(url,opts={})=>fetch(url,{...opts,redirect:'manual',signal:AbortSignal.timeout(15000)});
 const sitemap=await readFile(new URL('../sitemap.xml',import.meta.url),'utf8');
 const paths=Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), m=>new URL(m[1]).pathname);
-for (const base of [site,preview]) {
+for (const base of [site,railwayHost]) {
+  const railway = base === railwayHost || process.argv.includes('--cutover');
   for (const path of paths) {
     const response=await request(base+path);
     assert.equal(response.status,200,base+path);
     const html=await response.text();
     assert.ok(html.includes(site+path));
-    if (base===preview) {
-      assert.match(response.headers.get('x-robots-tag')||'',/noindex/);
-      assert.ok(!html.includes('/_vercel/'));
-    }
+    assert.doesNotMatch(response.headers.get('x-robots-tag')||'',/noindex/i);
+    assert.doesNotMatch(html,/<meta name="robots"[^>]*noindex/i);
+    if (railway) assert.ok(!html.includes('/_vercel/'));
+    if (path==='/privacy/') assert.ok(html.includes(railway ? 'Railway hosts this website' : 'Vercel hosts the website'));
   }
+  assert.match(await (await request(base+'/robots.txt')).text(),/^Allow: \/$/m);
   const login=await request(base+'/analytics');
   assert.equal(login.status,200,base+'/analytics');
+  assert.match(login.headers.get('cache-control')||'',/no-store/);
   const html=await login.text();
   assert.ok(html.includes('dashboard-login.js') && html.includes('noindex') && !html.includes('/_vercel/'));
   assert.ok(!html.includes('id="report"'));
   const source=await (await request(base+'/analytics.js')).text();
   assert.ok(!source.includes('needlepoint-insights-production'));
-  assert.equal(source.includes(api),base===site);
+  assert.ok(source.includes(api));
   const privateFile=await request(base+'/backend/dashboard/index.html');
   assert.equal(privateFile.status,404,base+' private template');
   console.log(base,paths.length,'public pages and login checked.');
@@ -39,7 +42,7 @@ for(const path of ['history','samples','chart.js','dashboard.js']) {
   assert.match(res.headers.get('cache-control')||'',/no-store/);
 }
 assert.equal((await call('view')).status,204);
-assert.equal((await call('history',{headers:{origin:preview}})).status,403);
+assert.equal((await call('history',{headers:{origin:railwayHost}})).status,403);
 const preflight=await request(api+'/v1/events/batch',{method:'OPTIONS',headers:{origin:site,'access-control-request-method':'POST'}});
 assert.equal(preflight.headers.get('access-control-allow-origin'),site);
 assert.equal(preflight.headers.get('access-control-allow-credentials'),null);

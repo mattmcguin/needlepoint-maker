@@ -26,6 +26,18 @@ for (const file of files) {
     let html = (await readFile(file,'utf8'))
       .replace(/\s*<script defer src="\/_vercel\/insights\/script.js"><\/script>/g,'')
       .replace(/analytics\.js\?v=[0-9.]+/g,'analytics.js?v=20270101.1');
+    // Keep the Vercel disclosure on the live site until the Railway cutover.
+    if (production && file === 'index.html') {
+      html = html.replace(' Vercel measures visits separately.', '');
+      if (html.includes('Vercel')) throw new Error('Review the analytics settings wording before publishing.');
+    }
+    if (production && file === 'privacy/index.html') {
+      const previous = /<h2>Vercel Web Analytics<\/h2>\s*<p>Vercel hosts the website.*?<\/p>/;
+      if (!previous.test(html)) throw new Error('Review the hosting notice before publishing.');
+      html = html.replace(previous,
+        '<h2>Hosting and past analytics</h2>\n      <p>Railway hosts this website and runs our product analytics. We keep historical daily visitor and page-view totals from Vercel for comparison. This site no longer loads Vercel Web Analytics.</p>')
+        .replace('Last updated December 31, 2026.', 'Last updated January 1, 2027.');
+    }
     if (!production) html = html.replace(/<meta name="robots"[^>]*>/gi,'')
       .replace('</head>','<meta name="robots" content="noindex,nofollow"></head>');
     await writeFile(target,html);
