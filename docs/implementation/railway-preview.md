@@ -1,17 +1,17 @@
 # Needlepoint Maker hosting and private analytics
 
-As of January 1, 2027, Vercel serves https://needlepointmaker.com and manages DNS and registration. Keep Vercel live. The production candidate is installed on Railway. The legacy trial branch targets retired resources.
+Railway serves https://needlepointmaker.com. Vercel manages DNS and registration. This branch contains the production builder and checks for the release based on `e0cbe72`. The legacy trial branch targets retired resources.
 
 ## Cutover status
 
-At 16:00 UTC the apex ALIAS pointed to Railway. The ownership TXT was verified and public DNS returned Railway’s edge, but TLS still presented the wildcard certificate for the generated Railway domain. At 16:06 UTC the override was removed. Vercel served HTTPS again. All original records remain in place along with the new ownership TXT. A routing warning for the apex in Railway is expected during the hold.
+The first attempt was rolled back while the certificate was pending. On January 1, 2027 at 16:11:50 UTC, the Vercel apex ALIAS was restored to `bed865nz.up.railway.app`. Railway issued a Let's Encrypt certificate and HTTPS passed at 16:42:54 UTC. Some visitors may have received certificate warnings during the transition. All 27 public files matched the release. The editor, saved progress, CSV export, dashboard sign-in, comparison view and logout passed on the custom domain.
 
-Do not retry the DNS switch until the Railway edge passes HTTPS for the exact production hostname. Railway normally provisions TLS after the domain points there. If the certificate remains pending, check with Railway about pre-provisioning before attempting another switch. Keep Vercel serving for at least 48 hours after a successful switch. The rollback window has not started.
+Keep [the Vercel frontend](https://needlepoint-conversion.vercel.app/) available for rollback through at least January 3, 2027 at 16:43 UTC. Review health before retirement. The Vercel project may report an invalid configuration because the apex is intentionally routed elsewhere. Do not apply Vercel’s suggested DNS fix during normal Railway operation.
 
 ## Services
 
 - `needlepoint-api` runs product ingestion and the private dashboard on Railway. The existing database is `Postgres`. The static login at https://needlepointmaker.com/analytics fetches its protected HTML, scripts and data from https://api.needlepointmaker.com/analytics/ using a host-only, Secure, HttpOnly, SameSite=Strict session cookie. Only the exact website origin can sign in. Sessions end after eight hours, on logout or when the API restarts. Use the existing password in `DASHBOARD_PASSWORD` on the API service. Never put it in client code or logs.
-- `needlepoint-web` runs the [production candidate](https://needlepoint-web-production.up.railway.app/). The generated hostname now serves the production files. Its analytics login navigates to the canonical domain. Use isolated test storage and block event writes in browser tests.
+- `needlepoint-web` runs the [production website](https://needlepoint-web-production.up.railway.app/). The generated hostname now serves the production files. Its analytics login navigates to the canonical domain. Use isolated test storage and block event writes in browser tests.
 - The trial ended early at the owner's request. The separate insights service and PreviewDB were retired. The detached preview volume `postgres-volume-2aLL` is retained for recovery. Production Postgres uses `postgres-volume`. Preview events were test data and were excluded from production reports.
 
 ## Reporting
@@ -22,19 +22,19 @@ The event history starts August 30, 2026 and follows the 365-day retention polic
 
 Production history includes comparisons for complete matched UTC days. The Vercel series is a snapshot. To add missing days, run `node scripts/sync-vercel.mjs` from an authorized Mac with both CLIs authenticated. It reads the preceding 30 complete UTC days and inserts only missing daily totals via Railway SSH. No Vercel credential is stored in the service. The trial archive holds 18 hourly samples of overlapping 24-hour totals. Do not sum these samples. The separate sampler has stopped.
 
-## Verification before any future cutover
+## Production verification
 
 Run in a clean checkout of this release. The network check uses public endpoints and an authenticated reporting session. It does not send page views or write event data.
 
 ```sh
 node --test tests/*.test.cjs
 (cd backend && npm run check)
-railway run --no-local -p 4a692c27-6032-403d-bad5-2b148d7ccdbb -e production -s needlepoint-api -- node scripts/check-railway.mjs
+railway run --no-local -p 4a692c27-6032-403d-bad5-2b148d7ccdbb -e production -s needlepoint-api -- node scripts/check-railway.mjs --cutover
 ```
 
 ## Production deployment and rollback
 
-Build in a clean main checkout with an empty or absent `dist/`. Run `node scripts/build-site.mjs --production`. Check the generated privacy notice, analytics settings, sitemap and login rewrite. The default build without the flag is an isolated preview with indexing, event collection and feedback disabled. Never upload the default build to production.
+Build from this release or a checkout containing these scripts with an empty or absent `dist/`. Run `node scripts/build-site.mjs --production`. Check the generated privacy notice, analytics settings, sitemap and login rewrite. The default build without the flag is an isolated preview with indexing, event collection and feedback disabled. Never upload the default build to production.
 
 Use a Railway CLI with Website support to ship only the public files.
 
@@ -46,6 +46,6 @@ The production origin stays https://needlepointmaker.com so projects in browser 
 
 After building, run `node scripts/check-railway-edge.mjs`. It resolves Railway’s assigned target directly, validates HTTPS for the apex, and compares the remote bytes against the build without touching DNS. Check that the assigned target and deployment are still current. A successful request to the generated hostname alone is insufficient.
 
-Only after the edge passes, the production builds match and the Vercel fallback works, use a Vercel apex ALIAS to `bed865nz.up.railway.app` with a 60-second TTL. Keep the existing Railway verification TXT, system ALIAS, API and wildcard records unchanged. Save the new record ID. Check multiple public DNS resolvers and the actual website, then run the integrated check above with `--cutover` after propagation. Test dashboard login, conversion, saved progress, downloads and production analytics. The Vercel system route had a public TTL of up to 1800 seconds even though the zone listing showed 60.
+The custom Vercel apex ALIAS `rec_e5cc0c7de7ac075a5f78f630` points to `bed865nz.up.railway.app` with a 60-second TTL. Keep the Railway verification TXT, system ALIAS, API and wildcard records unchanged. The automatic Vercel route had a public TTL of up to 1800 seconds even though the zone listing showed 60.
 
-Before a rollback, confirm that the Vercel project `needlepoint-conversion` still serves the apex over HTTPS and that its system ALIAS is present (originally `82396f62003f4c77.vercel-dns-016.com`). Verify the custom ALIAS against the current zone and remove only that override using its saved ID. Confirm DNS, TLS, homepage, saved projects and dashboard login after propagation. Keep Railway serving during cache expiry. Never delete the zone or transfer the registration.
+Before a rollback, confirm that the Vercel project `needlepoint-conversion` still serves the apex over HTTPS and that its system ALIAS is present (originally `82396f62003f4c77.vercel-dns-016.com`). Verify the custom ALIAS against the current zone and remove only that override using its saved ID. Omit `--cutover` from the integrated check when verifying Vercel. Confirm DNS, TLS, homepage, saved projects and dashboard login after propagation. Keep Railway serving during cache expiry. Never delete the zone or transfer the registration.
