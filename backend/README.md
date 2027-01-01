@@ -13,9 +13,9 @@ browser in the initial implementation.
 5. Apply migrations with `npm run db:migrate`.
 6. Start development mode with `npm run dev`.
 
-The production `npm start` command applies pending migrations before starting
-the compiled server. Railway can later move migration execution to a dedicated
-pre-deploy command once GitHub deployments are connected.
+Railway runs `npm run db:migrate` before starting the compiled server with
+`npm start`. To include the PostgreSQL session test in `npm run check`, set
+`DASHBOARD_TEST_DATABASE_URL` to a migrated, disposable test database.
 
 ## Commands
 

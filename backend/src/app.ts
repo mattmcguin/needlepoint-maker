@@ -54,6 +54,7 @@ export function buildApp(options: BuildAppOptions) {
 
   if (options.config.dashboardPassword && options.config.historyDatabaseUrl) {
     void app.register(dashboardRoutes, {
+      sessions: options.database.dashboardSessions,
       password: options.config.dashboardPassword,
       historyUrl: options.config.historyDatabaseUrl
     });

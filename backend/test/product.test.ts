@@ -19,6 +19,7 @@ const config: AppConfig = {
 
 function createDatabase(): ProductDatabase {
   return {
+    dashboardSessions: { create: vi.fn(), isActive: vi.fn(), revoke: vi.fn() },
     check: vi.fn(async () => undefined),
     insertAnalyticsEvents: vi.fn(async () => undefined),
     insertIntent: vi.fn(async () => undefined),

@@ -17,6 +17,7 @@ const apps: ReturnType<typeof buildApp>[] = [];
 
 function databaseWithCheck(check: ProductDatabase['check']): ProductDatabase {
   return {
+    dashboardSessions: { create: vi.fn(), isActive: vi.fn(), revoke: vi.fn() },
     check,
     insertAnalyticsEvents: vi.fn(async () => undefined),
     insertIntent: vi.fn(async () => undefined),

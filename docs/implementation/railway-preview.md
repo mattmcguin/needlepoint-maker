@@ -10,11 +10,13 @@ Keep [the Vercel frontend](https://needlepoint-conversion.vercel.app/) available
 
 ## Services
 
-- `needlepoint-api` runs product ingestion and the private dashboard on Railway. The existing database is `Postgres`. The static login at https://needlepointmaker.com/analytics fetches its protected HTML, scripts and data from https://api.needlepointmaker.com/analytics/ using a host-only, Secure, HttpOnly, SameSite=Strict session cookie. Only the exact website origin can sign in. Sessions end after eight hours, on logout or when the API restarts. Use the existing password in `DASHBOARD_PASSWORD` on the API service. Never put it in client code or logs.
+- `needlepoint-api` runs product ingestion and the private dashboard on Railway. The existing database is `Postgres`. The static login at https://needlepointmaker.com/analytics fetches its protected HTML, scripts and data from https://api.needlepointmaker.com/analytics/ using a host-only, Secure, HttpOnly, SameSite=Strict session cookie. Only the exact website origin can sign in. Sessions survive API restarts and expire eight hours after sign-in. Logging out revokes the current session. Changing `DASHBOARD_PASSWORD` invalidates cookies issued under the previous password. Never put it in client code or logs.
 - `needlepoint-web` runs the [production website](https://needlepoint-web-production.up.railway.app/). The generated hostname now serves the production files. Its analytics login navigates to the canonical domain. Use isolated test storage and block event writes in browser tests.
 - The trial ended early at the owner's request. The separate insights service and PreviewDB were retired. The detached preview volume `postgres-volume-2aLL` is retained for recovery. Production Postgres uses `postgres-volume`. Preview events were test data and were excluded from production reports.
 
 ## Reporting
+
+The API uses its existing `DATABASE_URL` connection for `dashboard_sessions`. PostgreSQL stores a keyed digest of each session token and its expiration time. The API checks expiration on every protected request and removes expired rows on the next successful login.
 
 The dashboard uses `HISTORY_DATABASE_URL` with the dedicated `needlepoint_dashboard` role, a single connection and read-only transactions. It reads the masked event view, imported Vercel totals and archived trial samples. Keep the product database connection separate. Never give this role write access. The one-time SQL in `backend/ops/reporting-reader.sql` and `backend/ops/reporting-archive.sql` is already applied. Update the view's path allowlist for new public routes.
 

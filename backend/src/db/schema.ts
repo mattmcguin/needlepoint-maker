@@ -10,6 +10,15 @@ import {
   varchar
 } from 'drizzle-orm/pg-core';
 
+export const dashboardSessions = pgTable(
+  'dashboard_sessions',
+  {
+    tokenHash: varchar('token_hash', { length: 64 }).primaryKey(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
+  },
+  (table) => [index('dashboard_sessions_expires_at_idx').on(table.expiresAt)]
+);
+
 export const analyticsEvents = pgTable(
   'analytics_events',
   {

@@ -1,10 +1,11 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
+import type { DashboardSessions } from '../db/client.js';
 import { historyReader } from '../db/history.js';
 
-interface Options { password: string; historyUrl: string }
+interface Options { password: string; historyUrl: string; sessions: DashboardSessions }
 export const dashboardOrigin = 'https://needlepointmaker.com';
 const range = z.object({
   start: z.coerce.number().int().positive(),
@@ -19,8 +20,10 @@ const attributes = '; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=';
 
 export const dashboardRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   const history = historyReader(options.historyUrl);
-  const sessions = new Map<string, number>();
+  const { sessions } = options;
   const expected = Buffer.from(options.password);
+  // Store only a keyed digest. Changing the dashboard password invalidates old cookies.
+  const sessionHash = (token: string) => createHmac('sha256', expected).update(token).digest('hex');
   const files = new URL('../../dashboard/', import.meta.url);
   const chart = new URL('../../node_modules/chart.js/dist/chart.umd.min.js', import.meta.url);
   app.addHook('onClose', () => history.close());
@@ -33,13 +36,14 @@ export const dashboardRoutes: FastifyPluginAsync<Options> = async (app, options)
     });
     if (request.headers.origin !== dashboardOrigin) return reply.code(403).send({error:'forbidden'});
     const route = request.routeOptions.url;
-    const token = request.headers.cookie?.split(/;\s*/).find(v => v.startsWith(cookie))?.slice(cookie.length);
     if (route === '/analytics/login') return;
+    const token = request.headers.cookie?.split(/;\s*/).find(v => v.startsWith(cookie))?.slice(cookie.length);
+    const hash = token && /^[a-f0-9]{64}$/.test(token) ? sessionHash(token) : undefined;
     if (route === '/analytics/logout') {
-      if (token) sessions.delete(token);
+      if (hash) await sessions.revoke(hash);
       return;
     }
-    if (!token || (sessions.get(token) ?? 0) <= Date.now()) {
+    if (!hash || !(await sessions.isActive(hash))) {
       if (route === '/analytics/view') return reply.code(204).send();
       return reply.code(401).send({error:'unauthorized'});
     }
@@ -51,8 +55,7 @@ export const dashboardRoutes: FastifyPluginAsync<Options> = async (app, options)
       return reply.code(401).send({error:'unauthorized'});
     }
     const token = randomBytes(32).toString('hex');
-    for (const [id,expiry] of sessions) if (expiry <= Date.now()) sessions.delete(id);
-    sessions.set(token,Date.now()+lifetime*1000);
+    await sessions.create(sessionHash(token), lifetime);
     return reply.header('set-cookie',cookie + token + attributes + lifetime).code(204).send();
   });
   app.post('/analytics/logout', async (_, reply) => reply.header('set-cookie',cookie + attributes + '0').code(204).send());

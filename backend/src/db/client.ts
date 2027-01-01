@@ -67,7 +67,14 @@ export const emptyVisitorActivity: VisitorActivity = {
   sessions: 0
 };
 
+export interface DashboardSessions {
+  create(tokenHash: string, lifetimeSeconds: number): Promise<void>;
+  isActive(tokenHash: string): Promise<boolean>;
+  revoke(tokenHash: string): Promise<void>;
+}
+
 export interface ProductDatabase extends HealthDatabase {
+  dashboardSessions: DashboardSessions;
   insertAnalyticsEvents(events: AnalyticsEventRecord[]): Promise<void>;
   insertIntent(intent: IntentRecord): Promise<void>;
   insertFeedback(feedback: FeedbackRecord): Promise<void>;
@@ -88,6 +95,28 @@ export function createDatabase(databaseUrl: string) {
 
   return {
     client,
+    dashboardSessions: {
+      async create(tokenHash: string, lifetimeSeconds: number): Promise<void> {
+        await pool.query(
+          `with expired as (
+             delete from dashboard_sessions where expires_at <= now()
+           )
+           insert into dashboard_sessions (token_hash, expires_at)
+           values ($1, now() + make_interval(secs => $2))`,
+          [tokenHash, lifetimeSeconds]
+        );
+      },
+      async isActive(tokenHash: string): Promise<boolean> {
+        const result = await pool.query(
+          'select 1 from dashboard_sessions where token_hash = $1 and expires_at > now()',
+          [tokenHash]
+        );
+        return result.rowCount === 1;
+      },
+      async revoke(tokenHash: string): Promise<void> {
+        await pool.query('delete from dashboard_sessions where token_hash = $1', [tokenHash]);
+      }
+    },
     async check(): Promise<void> {
       await pool.query('select 1');
     },

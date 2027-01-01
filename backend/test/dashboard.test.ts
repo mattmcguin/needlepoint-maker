@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDatabase } from '../src/db/client.js';
 import { historyReader } from '../src/db/history.js';
 import { summarize } from '../src/db/insights.js';
+import { dashboardSessions } from '../src/db/schema.js';
 
 const origin = 'https://needlepointmaker.com';
 const password = randomUUID();
@@ -32,6 +34,10 @@ describe('Integrated dashboard', () => {
   });
   it('gates every private asset and report, rejects invalid ranges and revokes the session',async()=>{
     const database = createDatabase(config.databaseUrl);
+    const active = new Set<string>();
+    const create = vi.spyOn(database.dashboardSessions,'create').mockImplementation(async hash => { active.add(hash); });
+    vi.spyOn(database.dashboardSessions,'isActive').mockImplementation(async hash => active.has(hash));
+    vi.spyOn(database.dashboardSessions,'revoke').mockImplementation(async hash => { active.delete(hash); });
     const insert=vi.spyOn(database,'insertAnalyticsEvents');
     const app=buildApp({config,database,logger:false});
     const view='/analytics/view';
@@ -45,8 +51,16 @@ describe('Integrated dashboard', () => {
       const login=await app.inject({method:'POST',url:'/analytics/login',headers:{origin},payload:{password}});
       expect(login.statusCode).toBe(204);
       const header=String(login.headers['set-cookie']);
-      expect(header).toContain('Secure; HttpOnly; SameSite=Strict; Path=/');
+      expect(header).toContain('Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800');
+      expect(create).toHaveBeenCalledWith(expect.stringMatching(/^[a-f0-9]{64}$/),28800);
+      expect(header).not.toContain(create.mock.calls[0]![0]);
       const headers={origin,cookie:header.split(';')[0]!};
+      const replacement = buildApp({config,database,logger:false});
+      const rotated = buildApp({config:{...config,dashboardPassword:randomUUID()},database,logger:false});
+      try {
+        expect((await replacement.inject({url:view,headers})).statusCode).toBe(200);
+        expect((await rotated.inject({url:view,headers})).statusCode).toBe(204);
+      } finally { await replacement.close(); await rotated.close(); }
       const dashboard = (await app.inject({url:view,headers})).body;
       expect(dashboard).toContain('Production history');
       expect(dashboard).toContain('<option value="7" selected>Last 7 days</option>');
@@ -55,9 +69,30 @@ describe('Integrated dashboard', () => {
       expect((await app.inject({url:'/analytics/history?start=5&end=2',headers})).statusCode).toBe(400);
       expect((await app.inject({url:'/analytics/vercel',method:'POST',headers})).statusCode).toBe(404);
       expect((await app.inject({url:'/analytics/logout',method:'POST',headers})).statusCode).toBe(204);
+      expect(active.size).toBe(0);
       expect((await app.inject({url:'/analytics/history',headers})).statusCode).toBe(401);
       expect(insert).not.toHaveBeenCalled();
     }finally{await app.close();await database.close();}
+  });
+  it.skipIf(!process.env.DASHBOARD_TEST_DATABASE_URL)('persists sessions across PostgreSQL connections and enforces expiry',async()=>{
+    const url = process.env.DASHBOARD_TEST_DATABASE_URL!;
+    const first = createDatabase(url);
+    const second = createDatabase(url);
+    const hash = randomUUID();
+    try {
+      await first.dashboardSessions.create(hash, 28800);
+      expect(await second.dashboardSessions.isActive(hash)).toBe(true);
+      await second.dashboardSessions.revoke(hash);
+      expect(await first.dashboardSessions.isActive(hash)).toBe(false);
+      await first.dashboardSessions.create(hash, 0);
+      expect(await second.dashboardSessions.isActive(hash)).toBe(false);
+      const rows = await second.client.select().from(dashboardSessions).where(eq(dashboardSessions.tokenHash,hash));
+      expect(rows).toHaveLength(1);
+    } finally {
+      await first.dashboardSessions.revoke(hash);
+      await first.close();
+      await second.close();
+    }
   });
   it('filters sessions and separates reported OS groups from unavailable versions',()=>{
     const rows = ['10/11',''].map((osVersion,i)=>({anonymous_id:'a',session_id:String(i),path:'/',event_name:'page_view',
