@@ -1,6 +1,6 @@
 # Needlepoint Maker hosting and private analytics
 
-Railway serves https://needlepointmaker.com. Vercel manages DNS and registration. This branch contains the production builder and checks for the release based on `e0cbe72`. The legacy trial branch targets retired resources.
+Railway serves https://needlepointmaker.com. Vercel manages DNS and registration. GitHub `main` is the deployment source for the frontend and API. The legacy trial branch targets retired resources.
 
 ## Cutover status
 
@@ -22,6 +22,14 @@ The event history starts August 30, 2026 and follows the 365-day retention polic
 
 Production history includes comparisons for complete matched UTC days. The Vercel series is a snapshot. To add missing days, run `node scripts/sync-vercel.mjs` from an authorized Mac with both CLIs authenticated. It reads the preceding 30 complete UTC days and inserts only missing daily totals via Railway SSH. No Vercel credential is stored in the service. The trial archive holds 18 hourly samples of overlapping 24-hour totals. Do not sum these samples. The separate sampler has stopped.
 
+## Automatic frontend deployments
+
+Railway’s `needlepoint-web` Website tracks `mattmcguin/needlepoint-maker` on `main` at the repository root. Railway runs `npm run build` using Railpack. The build runs the frontend tests and packages the production files. A failure stops publication. The service variable `RAILPACK_SPA_OUTPUT_DIR=dist` selects the static output. The root `Staticfile` disables index fallback so unknown paths serve the custom 404. There is no start command or GitHub Actions deployment secret.
+
+The Website watches root HTML, CSS and JS, the public page and image directories, robots.txt, sitemap.xml, vercel.json, Staticfile, the root package files, tests and scripts/build-site.mjs. Add new asset files to the builder and update the Website watch paths for new top-level directories. Backend-only pushes are handled by the separate API service. Documentation-only changes skip the Railway frontend build.
+
+Use a clean checkout with no existing `dist/`. Run `npm ci` and `npm run build` to reproduce the release. After a push, compare the Railway deployment commit with GitHub and run `node scripts/check-railway-edge.mjs` against that same build. Only `dist/` should be published. Vercel's fallback excludes the Railway package files and Staticfile.
+
 ## Production verification
 
 Run in a clean checkout of this release. The network check uses public endpoints and an authenticated reporting session. It does not send page views or write event data.
@@ -36,7 +44,7 @@ railway run --no-local -p 4a692c27-6032-403d-bad5-2b148d7ccdbb -e production -s 
 
 Build from this release or a checkout containing these scripts with an empty or absent `dist/`. Run `node scripts/build-site.mjs --production`. Check the generated privacy notice, analytics settings, sitemap and login rewrite. The default build without the flag is an isolated preview with indexing, event collection and feedback disabled. Never upload the default build to production.
 
-Use a Railway CLI with Website support to ship only the public files.
+For manual recovery only, use a Railway CLI with Website support to ship the verified public files.
 
 ```sh
 railway up dist --website --path-as-root --no-gitignore -p 4a692c27-6032-403d-bad5-2b148d7ccdbb -e production -s needlepoint-web

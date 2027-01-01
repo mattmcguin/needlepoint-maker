@@ -26,7 +26,7 @@ for (const file of files) {
     let html = (await readFile(file,'utf8'))
       .replace(/\s*<script defer src="\/_vercel\/insights\/script.js"><\/script>/g,'')
       .replace(/analytics\.js\?v=[0-9.]+/g,'analytics.js?v=20270101.1');
-    // Keep the Vercel disclosure on the live site until the Railway cutover.
+    // The Vercel fallback still uses the original source files.
     if (production && file === 'index.html') {
       html = html.replace(' Vercel measures visits separately.', '');
       if (html.includes('Vercel')) throw new Error('Review the analytics settings wording before publishing.');
@@ -40,6 +40,15 @@ for (const file of files) {
     }
     if (!production) html = html.replace(/<meta name="robots"[^>]*>/gi,'')
       .replace('</head>','<meta name="robots" content="noindex,nofollow"></head>');
+    // A new local asset must be included in the public file list before publication.
+    const page = new URL(file, 'https://needlepointmaker.com/');
+    for (const [,src] of html.matchAll(/<(?:script|img|link)\b[^>]*?\s(?:src|href)=["']([^"']+)["']/gi)) {
+      const asset = new URL(src, page);
+      if (asset.origin !== page.origin || asset.pathname.endsWith('/')) continue;
+      if (!files.includes(asset.pathname.slice(1))) {
+        throw new Error(`${file} references an unpublished asset: ${src}`);
+      }
+    }
     await writeFile(target,html);
   } else if (!production && file === 'analytics.js') {
     // The generated preview has no event collector or feedback database.
