@@ -192,14 +192,16 @@ function render() {
   plot();
   const funnel = get('funnel');
   funnel.hidden = archive() || tab !== 'Product';
-  const row = el('div',null,'row');
-  for (const [key,title] of [['sessions','visits'],['converted','with a conversion'],['exported','with an export']]) {
-    const part = el('span');
-    const rate = key !== 'sessions' && current.sessions ? ' · ' + Math.round(100*current[key]/current.sessions) + '%' : '';
-    part.append(el('b',fmt(current[key])),title + rate);
-    row.append(part);
+  if (!funnel.hidden) {
+    const row = el('div',null,'row');
+    for (const [key,title] of [['sessions','visits'],['converted','with a conversion'],['exported','with an export']]) {
+      const part = el('span');
+      const rate = key !== 'sessions' && current.sessions ? ' · ' + Math.round(100*current[key]/current.sessions) + '%' : '';
+      part.append(el('b',fmt(current[key])),title + rate);
+      row.append(part);
+    }
+    funnel.replaceChildren(el('h2','Session outcomes'), row);
   }
-  funnel.replaceChildren(el('h2','Session outcomes'), row);
   const keys = archive() ? [] : panels[tab];
   get('panels').replaceChildren(...keys.map(k => panel(k,report.panels[k])));
   get('notes').textContent = archive()
