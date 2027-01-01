@@ -22,12 +22,27 @@ function locate(ip: string) {
   };
 }
 
+function major(version?: string) {
+  return version?.match(/^\d{1,4}/)?.[0];
+}
+
+function osVersion(os?: Bowser.Parser.OSDetails) {
+  if (os?.name === 'Windows') {
+    // Windows 10 and 11 share the same legacy UA token. Earlier NT versions
+    // need Bowser's release name (e.g. NT 6.1 is Windows 7).
+    if (os.version === 'NT 10.0') return '10/11';
+    if (os.versionName === 'XP' || os.versionName === 'Vista') return os.versionName;
+    return major(os.versionName) ?? major(os.version);
+  }
+  // Architecture, Chrome OS build numbers and browser versions aren't OS releases.
+  return major(os?.version);
+}
+
 // Only categorical fields leave the request handler. Never persist raw UA/IP or coordinates.
 export function audience(userAgent: string, ip: string, origin: string) {
   const ua = userAgent.slice(0, 512);
   if (ua && isbot(ua)) return null;
   const parsed = ua ? Bowser.parse(ua) : undefined;
-  const major = (version?: string) => version?.match(/^\d{1,4}/)?.[0];
   let location = {};
   try {
     location = locate(ip);
@@ -41,7 +56,7 @@ export function audience(userAgent: string, ip: string, origin: string) {
     browserVersion: major(parsed?.browser.version),
     engine: parsed?.engine.name,
     os: parsed?.os.name,
-    osVersion: major(parsed?.os.version),
+    osVersion: osVersion(parsed?.os),
     device: parsed?.platform.type
   };
 }
