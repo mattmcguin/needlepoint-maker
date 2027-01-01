@@ -95,6 +95,12 @@ function panel(key, values = []) {
   }
   return box;
 }
+function metricControl(key, title) {
+  if (get('trend').hidden) return el('span',title);
+  const button = el('button',title);
+  button.onclick = () => { metric = key; render(); };
+  return button;
+}
 function compare() {
   const box = get('compare');
   box.hidden = !historyMode();
@@ -125,9 +131,8 @@ function compare() {
     const value = side => matched.reduce((n,x)=>n+x[side][key],0) / (key==='views'?1:matched.length);
     const a = value('railway'), b = value('vercel');
     const change = b ? (a-b)*100/b : null;
-    const button = el('button',key==='views'?'Page views':'Avg. daily visitors');
-    button.onclick = () => {metric=key;render();};
-    grid.append(button,el('b',fmt(Math.round(a*10)/10)),el('b',fmt(Math.round(b*10)/10)),
+    const name = metricControl(key,key==='views'?'Page views':'Avg. daily visitors');
+    grid.append(name,el('b',fmt(Math.round(a*10)/10)),el('b',fmt(Math.round(b*10)/10)),
       el('b', change===null?'—':(change>0?'+':'')+change.toFixed(1)+'%'));
   }
   box.append(grid,el('p','Differences are relative to Vercel. Railway counts saved browser IDs. Vercel resets visitor identification after 24 hours. Only matched dates contribute to this table.','muted'));
@@ -144,12 +149,11 @@ function compare() {
   box.append(exportButton);
   return sameDays;
 }
-function plot() {
-  const paired = compare();
-  const overlay = paired.length && ['views','visitors'].includes(metric);
+function plot(paired) {
   chart?.destroy();
-  get('trend').hidden = !report.series.length;
-  if (!report.series.length) return;
+  chart = null;
+  if (get('trend').hidden) return;
+  const overlay = paired.length && ['views','visitors'].includes(metric);
   const hourly = archive() || report.end - report.start <= day;
   get('chartLabel').textContent = metrics[metric] + (archive() ? ' · rolling 24-hour totals during trial' : ' over time');
   get('axis').textContent = hourly ? 'Hourly · UTC' : 'Daily · UTC';
@@ -176,20 +180,21 @@ function render() {
   const { current, previous } = report;
   if (current[metric] == null) metric = 'views';
   get('report').hidden = false;
+  get('trend').hidden = !report.series.length || (!archive() && tab !== 'Overview');
   get('metrics').replaceChildren();
   for (const [key, title] of Object.entries(metrics)) {
     if (current[key] == null) continue;
-    const item = el('button',null,'metric' + (key === metric ? ' selected':''));
+    const item = metricControl(key);
+    item.className = 'metric' + (!get('trend').hidden && key === metric ? ' selected':'');
     item.append(el('span',title),el('b',fmt(current[key]) + (key==='bounce'?'%':'')));
     if (!archive()) {
       const delta = previous[key] ? Math.round((current[key] / previous[key] - 1)*100) : null;
       item.append(el('small',delta == null ? 'No baseline' : (delta > 0 ? '+' : '') + delta + '% vs prior',
         delta && ((key==='bounce') === (delta < 0)) ? 'up' : delta ? 'down' : ''));
     }
-    item.onclick = () => { metric = key; render(); };
     get('metrics').append(item);
   }
-  plot();
+  plot(compare());
   const funnel = get('funnel');
   funnel.hidden = archive() || tab !== 'Product';
   if (!funnel.hidden) {
