@@ -51,8 +51,8 @@ describe('Integrated dashboard', () => {
       const login=await app.inject({method:'POST',url:'/analytics/login',headers:{origin},payload:{password}});
       expect(login.statusCode).toBe(204);
       const header=String(login.headers['set-cookie']);
-      expect(header).toContain('Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800');
-      expect(create).toHaveBeenCalledWith(expect.stringMatching(/^[a-f0-9]{64}$/),28800);
+      expect(header).toContain('Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000');
+      expect(create).toHaveBeenCalledWith(expect.stringMatching(/^[a-f0-9]{64}$/),2_592_000);
       expect(header).not.toContain(create.mock.calls[0]![0]);
       const headers={origin,cookie:header.split(';')[0]!};
       const replacement = buildApp({config,database,logger:false});
@@ -80,7 +80,7 @@ describe('Integrated dashboard', () => {
     const second = createDatabase(url);
     const hash = randomUUID();
     try {
-      await first.dashboardSessions.create(hash, 28800);
+      await first.dashboardSessions.create(hash, 2_592_000);
       expect(await second.dashboardSessions.isActive(hash)).toBe(true);
       await second.dashboardSessions.revoke(hash);
       expect(await first.dashboardSessions.isActive(hash)).toBe(false);

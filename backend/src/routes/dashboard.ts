@@ -14,7 +14,7 @@ const range = z.object({
   value: z.string().min(1).max(300).optional(),
   all: z.literal('1').optional()
 }).strict();
-const lifetime = 8 * 3600;
+const lifetimeSeconds = 30 * 24 * 60 * 60;
 const cookie = '__Host-needlepoint=';
 const attributes = '; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=';
 
@@ -55,8 +55,8 @@ export const dashboardRoutes: FastifyPluginAsync<Options> = async (app, options)
       return reply.code(401).send({error:'unauthorized'});
     }
     const token = randomBytes(32).toString('hex');
-    await sessions.create(sessionHash(token), lifetime);
-    return reply.header('set-cookie',cookie + token + attributes + lifetime).code(204).send();
+    await sessions.create(sessionHash(token), lifetimeSeconds);
+    return reply.header('set-cookie',cookie + token + attributes + lifetimeSeconds).code(204).send();
   });
   app.post('/analytics/logout', async (_, reply) => reply.header('set-cookie',cookie + attributes + '0').code(204).send());
   app.get('/analytics/view', async (_,reply) => reply.type('text/html').send(await readFile(new URL('index.html',files))));
